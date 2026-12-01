@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.5.5 — 2026-12-01
+
+- **Props diff against the wrong value is reported.** On an update LiveVue sends a changed prop as
+  a JSON patch against the old value LiveView keeps in `__changed__`. For an attribute that reads
+  one assign (`chats={Enum.map(@chats, &item/1)}`, `id={@chat && @chat.id}`) that is the
+  assign's previous value, not the prop's. If it holds a struct without `LiveVue.Encoder`, the
+  LiveView crashes on that update; otherwise the patch is built against another document and the
+  client's props silently drift. Test configs usually turn the diff off, so neither showed up in
+  tests. The render-time check now remembers what each component got last render and reports
+  both cases with the prop's path, whatever `enable_props_diff` is; `v-diff={false}` turns it
+  off for a tag.
+
 ## 0.5.4 — 2026-11-27
 
 - **`use LiveVueContract, shared_props: true` works.** `LiveVue.SharedPropsView` injects the

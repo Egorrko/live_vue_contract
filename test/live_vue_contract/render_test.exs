@@ -49,6 +49,41 @@ defmodule LiveVueContract.RenderTest do
     assert %Phoenix.LiveView.Rendered{} = vue(%{title: "t", rows: [1, "2"]}, %{title: true})
   end
 
+  defmodule Row do
+    defstruct [:id, :title]
+  end
+
+  test "an update whose old assign value holds a struct LiveVue cannot encode is reported" do
+    # rows={Enum.map(@rows, &(&1.id))}: __changed__ holds the old @rows, structs and all
+    vue(%{title: "t", rows: [1]}, nil)
+
+    assert_raise ArgumentError,
+                 ~r"/rows: LiveVue diffs this prop .*%LiveVueContract.RenderTest.Row\{\}"s,
+                 fn ->
+                   vue(%{title: "t", rows: [1, 2]}, %{rows: [%Row{id: 1, title: "a"}]})
+                 end
+  end
+
+  test "an update whose old assign value is not what the client got is reported" do
+    # rows={Enum.map(@found.items, & &1.n)}: the old value is the old @found, not the old rows
+    vue(%{title: "t", rows: [1]}, nil)
+
+    assert_raise ArgumentError,
+                 ~r"/rows: LiveVue diffs this prop .*not against the value the client got"s,
+                 fn ->
+                   vue(%{title: "t", rows: [1, 2]}, %{rows: %{items: [%{n: 1}], page: 1}})
+                 end
+  end
+
+  test "an old value equal to what the client got, or v-diff off, is fine" do
+    vue(%{title: "t", rows: [1]}, nil)
+    assert %Phoenix.LiveView.Rendered{} = vue(%{title: "t", rows: [2]}, %{rows: [1]})
+    assert %Phoenix.LiveView.Rendered{} = vue(%{title: "t", rows: [3]}, %{rows: [2]})
+
+    assert %Phoenix.LiveView.Rendered{} =
+             vue(%{title: "t", rows: [4], "v-diff": false}, %{rows: [%Row{id: 1}]})
+  end
+
   test "a required prop gone on an update is reported" do
     assert_raise ArgumentError, ~r"/rows: missing required key", fn ->
       vue(%{title: "t"}, %{title: true})

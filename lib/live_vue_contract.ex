@@ -225,6 +225,7 @@ defmodule LiveVueContract do
         |> Map.update("required", [], &(&1 -- (Map.keys(streams) ++ skip)))
         |> Schema.validate(LiveVue.Encoder.encode(props))
         |> Kernel.++(stream_inserts(schema, streams))
+        |> Kernel.++(LiveVueContract.Diff.check(assigns, props))
         |> LiveVueContract.Report.raise_or_warn!(
           ~s|props of <.vue v-component=#{inspect(name)}>|,
           "defineProps in #{key}.vue"

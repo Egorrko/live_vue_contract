@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.5.6 — 2026-12-18
+
+- **`LiveVueContract.put_validate(:warn | true | false)`: the validation mode per process.**
+  `validate: :warn` was read only from the app config, so a test that needed it changed the whole
+  VM and had to run with `async: false`. The mode now comes from the process's own
+  `put_validate/1`, then from its `$callers` (a LiveView started by `Phoenix.LiveViewTest.live/2`,
+  a `Task`), then from the config. Props and events read it in one place.
+
 ## 0.5.5 — 2026-12-01
 
 - **Props diff against the wrong value is reported.** On an update LiveVue sends a changed prop as

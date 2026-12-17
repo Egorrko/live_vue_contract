@@ -1,7 +1,7 @@
 defmodule LiveVueContract.Report do
   @moduledoc false
   # Turns validator problems into an ArgumentError (errors) and one-time log warnings, honouring
-  # `validate: :warn` and `strict: true`. Shared by props and events.
+  # `validate: :warn` (`LiveVueContract.validate_mode/0`) and `strict: true`. Shared by props and events.
 
   require Logger
 
@@ -11,7 +11,7 @@ defmodule LiveVueContract.Report do
   """
   def raise_or_warn!(problems, subject, source) do
     strict? = Application.get_env(:live_vue_contract, :strict, false)
-    warn_only? = Application.get_env(:live_vue_contract, :validate) == :warn
+    warn_only? = LiveVueContract.validate_mode() == :warn
 
     {errors, warnings} =
       Enum.split_with(problems, fn {sev, _, _} ->

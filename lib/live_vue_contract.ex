@@ -201,16 +201,81 @@ defmodule LiveVueContract do
     LiveVue.vue(assigns)
   end
 
-  # Deps compile with Mix.env() == :prod, so the default is decided at runtime: under Mix
-  # (mix phx.server, mix test) in a non-prod env — validate; in a release there is no Mix — don't.
-  # true / :warn -> validate (raising or logging), false -> off
-  defp validate? do
-    Application.get_env(
-      :live_vue_contract,
-      :validate,
-      function_exported?(Mix, :env, 0) and Mix.env() != :prod
-    ) not in [false, nil]
+  @validate {__MODULE__, :validate}
+
+  @doc """
+  Sets the render-time validation mode for the calling process and the processes it starts:
+  `true` (raise), `:warn` (log instead of raising) or `false` (off). Overrides
+  `config :live_vue_contract, :validate`.
+
+  Meant for tests: a LiveView started by `Phoenix.LiveViewTest.live/2` and a `Task` have the test
+  process in `$callers` and follow its mode, so one async test can run with `:warn` while the
+  others raise.
+
+      test "an old client's payload is logged, not raised" do
+        LiveVueContract.put_validate(:warn)
+        {:ok, view, _html} = live(conn, "/")
+        ...
+      end
+
+  `handle_event/3` is wrapped only when validation is on at compile time; `false` at runtime
+  turns the checks off, it does not unwrap.
+  """
+  @spec put_validate(boolean() | :warn) :: :ok
+  def put_validate(mode) when mode in [true, false, :warn] do
+    Process.put(@validate, mode)
+    :ok
   end
+
+  @doc false
+  # The mode in effect: this process's `put_validate/1`, then that of its `$callers` (nearest
+  # first), then the app config. Deps compile with Mix.env() == :prod, so the default is decided
+  # at runtime: under Mix (mix phx.server, mix test) in a non-prod env — validate; in a release
+  # there is no Mix — don't.
+  @spec validate_mode() :: boolean() | :warn
+  def validate_mode do
+    case Process.get(@validate) do
+      nil -> callers_mode(Process.get(:"$callers", []))
+      mode -> mode
+    end
+  end
+
+  defp callers_mode([pid | rest]) when is_pid(pid) and node(pid) == node() do
+    case dictionary_get(pid) do
+      mode when mode in [true, false, :warn] -> mode
+      _ -> callers_mode(rest)
+    end
+  end
+
+  defp callers_mode([_ | rest]), do: callers_mode(rest)
+
+  defp callers_mode([]) do
+    case Application.get_env(
+           :live_vue_contract,
+           :validate,
+           function_exported?(Mix, :env, 0) and Mix.env() != :prod
+         ) do
+      nil -> false
+      mode -> mode
+    end
+  end
+
+  # One key of another process's dictionary; {:dictionary, key} needs OTP 26.2, older ones copy it all.
+  defp dictionary_get(pid) do
+    case :erlang.process_info(pid, {:dictionary, @validate}) do
+      {{:dictionary, @validate}, value} -> value
+      :undefined -> nil
+    end
+  rescue
+    ArgumentError ->
+      case Process.info(pid, :dictionary) do
+        {:dictionary, dict} -> with {_, value} <- List.keyfind(dict, @validate, 0), do: value
+        nil -> nil
+      end
+  end
+
+  # true / :warn -> validate (raising or logging), false -> off
+  defp validate?, do: validate_mode() != false
 
   @doc false
   def validate!(%{"v-component": name} = assigns) when is_binary(name) do

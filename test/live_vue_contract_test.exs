@@ -119,6 +119,13 @@ defmodule LiveVueContractTest do
     assert ["prop \"total\" is not declared in defineProps"] =
              Schema.check_keys(@schema, [:items, :on, :flash, :total], ["flash"])
   end
+end
+
+defmodule LiveVueContract.SchemaFetchTest do
+  # sets the global :contract, so not async (LiveVueContract.ValidateMode*Test read it)
+  use ExUnit.Case, async: false
+
+  alias LiveVueContract.Schema
 
   test "fetch resolves names like LiveVue's findComponent" do
     path =

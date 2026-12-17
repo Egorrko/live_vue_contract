@@ -191,6 +191,21 @@ config :live_vue_contract, validate: :warn
 Every mismatch is then logged once per component and key instead of raising. Remove the line when
 the log is clean. `strict: true` turns "server sends a key the type does not know" into an error too.
 
+One test can switch modes without touching the global config, so it stays `async: true`:
+
+```elixir
+test "an old client's payload is logged, not raised" do
+  LiveVueContract.put_validate(:warn)   # true | false | :warn
+  {:ok, view, _html} = live(conn, "/")
+  ...
+end
+```
+
+The mode is kept in the test process; the LiveView started by `live/2` and any `Task` have the test in
+`$callers` and follow it. The order: the process's own `put_validate/1`, then its `$callers`, then
+`config :live_vue_contract, :validate`. `handle_event/3` is wrapped only when validation is on at
+compile time, so `put_validate(false)` turns the checks off but does not unwrap it.
+
 ## CI and Docker
 
 - What the contract was built from (hash and list of source files) is kept in a stamp under

@@ -264,6 +264,11 @@ defmodule LiveVueContract.GeneratorTest do
       assert check("rename", %{}) == :ok
     end
 
+    test "no file of types: nothing is checked" do
+      File.rm!(Types.path())
+      assert check("rename", %{}) == :ok
+    end
+
     test "a type nobody exports is told once, a generic one is left out" do
       log = ExUnit.CaptureLog.capture_log(fn -> Types.check!("Page", %{}, "a page") end)
       assert log =~ "a page is not checked: no type Page"

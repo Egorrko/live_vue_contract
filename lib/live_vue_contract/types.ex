@@ -63,18 +63,21 @@ defmodule LiveVueContract.Types do
   defp load do
     path = path()
 
-    with {:ok, %{mtime: mtime, size: size}} <- File.stat(path) do
-      stamp = {mtime, size}
+    case File.stat(path) do
+      {:ok, %{mtime: mtime, size: size}} -> load(path, {mtime, size})
+      {:error, _} -> nil
+    end
+  end
 
-      case :persistent_term.get({__MODULE__, path}, nil) do
-        {^stamp, loaded} ->
-          loaded
+  defp load(path, stamp) do
+    case :persistent_term.get({__MODULE__, path}, nil) do
+      {^stamp, loaded} ->
+        loaded
 
-        _ ->
-          %{"types" => types, "$defs" => defs} = path |> File.read!() |> JSON.decode!()
-          :persistent_term.put({__MODULE__, path}, {stamp, {types, defs}})
-          {types, defs}
-      end
+      _ ->
+        %{"types" => types, "$defs" => defs} = path |> File.read!() |> JSON.decode!()
+        :persistent_term.put({__MODULE__, path}, {stamp, {types, defs}})
+        {types, defs}
     end
   end
 end

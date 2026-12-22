@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased
+
+- **`LiveVueContract.Types`: a value against an exported TypeScript type.** Props and events are
+  checked by themselves; what reaches the page another way (the answer of a library's own event, a
+  `push_event`) had a type nobody compared with it. `config :live_vue_contract, types: [globs]`
+  writes the schemas of the types those `.ts` files export to `contract.types.json`, and
+  `Types.check!/4` checks a value the way props are. The contract itself does not change, so no
+  `~H` module is recompiled.
+
 ## 0.5.6 — 2026-12-18
 
 - **`LiveVueContract.put_validate(:warn | true | false)`: the validation mode per process.**

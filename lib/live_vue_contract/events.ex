@@ -116,8 +116,9 @@ defmodule LiveVueContract.Events do
     result
   end
 
+  @doc false
   # What the client receives: the reply goes through the channel's JSON serializer.
-  defp wire(map),
+  def wire(map),
     do:
       map |> Phoenix.json_library().encode_to_iodata!() |> IO.iodata_to_binary() |> JSON.decode!()
 

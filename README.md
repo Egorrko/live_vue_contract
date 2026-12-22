@@ -141,6 +141,24 @@ A test that calls `render_hook(view, "save_rank", %{"name" => "x"})` now has to 
 sends. That is the point: a test that pushes a payload the real client never sends tests a client
 that does not exist.
 
+
+## Other values
+
+What reaches the page neither as a prop nor as a reply of `handle_event` (a `push_event`, the
+answer of a library's own event) is checked by hand. Name the files whose exported types it has:
+
+```elixir
+config :live_vue_contract, types: ["assets/lib/wire/*.ts"]
+```
+
+```elixir
+# assets/lib/wire/rank.ts: export type Rank = { id: string; name: string }
+LiveVueContract.Types.check!("Rank", rank, "push_event rank")
+```
+
+The schemas go to `contract.types.json` beside the contract; commit it too. The mode is that of the
+props (`validate`, `strict`, `put_validate/1`).
+
 ## Coverage
 
 The nested checks see only what tests render and push. To see what they never saw:

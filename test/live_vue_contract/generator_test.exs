@@ -203,6 +203,95 @@ defmodule LiveVueContract.GeneratorTest do
     end
   end
 
+  describe "exported types (LiveVueContract.Types)" do
+    alias LiveVueContract.Types
+
+    setup %{app: app} do
+      File.mkdir_p!(Path.join(app, "assets/wire"))
+
+      File.write!(Path.join(app, "assets/wire/acts.ts"), """
+      import type { Author, Comment } from "../vue/types"
+      export type Acts = {
+        rename: { input: { id: string }; data: Author }
+        read: { data: { comments: Comment[]; next?: number } }
+        drop: { data: null }
+      }
+      export type Page<T> = { rows: T[] }
+      export const nothing = 1
+      """)
+
+      stamp = Path.join(Mix.Project.manifest_path(), "compile.live_vue_contract")
+      File.rm(stamp)
+      prev = File.cwd!()
+      File.cd!(app)
+      Application.put_env(:live_vue_contract, :types, ["assets/wire/*.ts"])
+
+      on_exit(fn ->
+        File.cd!(prev)
+        File.rm(stamp)
+        for key <- [:types, :strict], do: Application.delete_env(:live_vue_contract, key)
+      end)
+
+      assert {:ok, []} = Mix.Tasks.Compile.LiveVueContract.run([])
+      :ok
+    end
+
+    defp check(act, value),
+      do: Types.check!("Acts", value, "the answer of #{act}", at: [act, "data"])
+
+    test "a value is checked as the JSON it becomes, through named and recursive types" do
+      assert check("rename", %{name: :ann, avatar: nil}) == :ok
+      assert check("drop", nil) == :ok
+      assert check("read", %{comments: []}) == :ok
+
+      error = assert_raise ArgumentError, fn -> check("rename", %{title: "ann", avatar: nil}) end
+      assert error.message =~ "the answer of rename does not match the type Acts.rename.data"
+      assert error.message =~ "/name: missing required key"
+
+      reply = %{id: 2, body: 5, author: %{name: "a", avatar: nil}, replies: []}
+      comment = %{id: 1, body: "b", author: %{name: "a", avatar: nil}, replies: [reply]}
+      error = assert_raise ArgumentError, fn -> check("read", %{comments: [comment]}) end
+      assert error.message =~ "/comments/0/replies/0/body: expected string"
+    end
+
+    test "the mode of props holds: a warning, strict, off" do
+      log = &ExUnit.CaptureLog.capture_log/1
+      assert log.(fn -> check("rename", %{name: "a", avatar: nil, extra: 1}) end) =~ "/extra"
+      Application.put_env(:live_vue_contract, :strict, true)
+      assert_raise ArgumentError, fn -> check("rename", %{name: "a", avatar: nil, extra: 1}) end
+
+      LiveVueContract.put_validate(false)
+      assert check("rename", %{}) == :ok
+    end
+
+    test "a type nobody exports is told once, a generic one is left out" do
+      log = ExUnit.CaptureLog.capture_log(fn -> Types.check!("Page", %{}, "a page") end)
+      assert log =~ "a page is not checked: no type Page"
+    end
+
+    test "types change without a rewrite of the contract", %{app: app} do
+      contract = Path.join(app, "assets/vue/contract.json")
+      types = File.read!(Types.path())
+      before = File.stat!(contract).mtime
+      assert {:noop, []} = Mix.Tasks.Compile.LiveVueContract.run([])
+
+      file = Path.join(app, "assets/wire/acts.ts")
+      File.write!(file, File.read!(file) |> String.replace("next?: number", "next: number"))
+      assert {:ok, []} = Mix.Tasks.Compile.LiveVueContract.run([])
+      assert File.read!(Types.path()) != types
+      assert File.stat!(contract).mtime == before
+      assert_raise ArgumentError, ~r/next: missing/, fn -> check("read", %{comments: []}) end
+    end
+
+    test "two files with one type name are an error", %{app: app} do
+      File.write!(Path.join(app, "assets/wire/again.ts"), "export type Acts = { a: 1 }\n")
+
+      assert_raise Mix.Error, ~r/both export the type "Acts"/, fn ->
+        Mix.Tasks.Compile.LiveVueContract.run([])
+      end
+    end
+  end
+
   describe "Mix compiler" do
     setup %{app: app} do
       stamp = Path.join(Mix.Project.manifest_path(), "compile.live_vue_contract")

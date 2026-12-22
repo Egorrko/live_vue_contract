@@ -5,8 +5,8 @@ defmodule Mix.Tasks.Compile.LiveVueContract do
   sources of the contract changed since the last run.
 
   The sources are the `.vue` files under `:vue_root`, every project file the generator read a prop
-  type from (it reports them back), and the optional extra globs in `config :live_vue_contract,
-  :watch`. Their hash and list live in a stamp in the Mix manifest directory (`_build/<env>/…`),
+  type from (it reports them back), those of `:types` (`LiveVueContract.Types`), and the optional
+  extra globs in `config :live_vue_contract, :watch`. Their hash and list live in a stamp in the Mix manifest directory (`_build/<env>/…`),
   not in the contract: an edit to code no prop type touches does not run node at all.
 
   The generator rewrites the contract only when the schemas change. Every `~H` module lists the
@@ -21,7 +21,7 @@ defmodule Mix.Tasks.Compile.LiveVueContract do
   """
   use Mix.Task.Compiler
 
-  alias LiveVueContract.Schema
+  alias LiveVueContract.{Schema, Types}
 
   @stamp "compile.live_vue_contract"
   @stamp_version 1
@@ -69,14 +69,27 @@ defmodule Mix.Tasks.Compile.LiveVueContract do
   defp fresh?(nil, _vue_files), do: false
 
   defp fresh?({hash, deps}, vue_files),
-    do: File.exists?(Schema.path()) and hash(vue_files, deps) == hash
+    do:
+      File.exists?(Schema.path()) and (type_files() == [] or File.exists?(Types.path())) and
+        hash(vue_files, deps) == hash
+
+  # the files whose exported types `LiveVueContract.Types` checks values against
+  defp type_files do
+    Application.get_env(:live_vue_contract, :types, [])
+    |> List.wrap()
+    |> Enum.flat_map(&Path.wildcard/1)
+    |> no_node_modules()
+    |> Enum.uniq()
+    |> Enum.sort()
+  end
 
   # Sorted, deduplicated paths with their content; a deleted file hashes as absent.
   defp hash(vue_files, deps) do
     watch = Application.get_env(:live_vue_contract, :watch, [])
 
     sources =
-      (vue_files ++ deps ++ declaring_files() ++ Enum.flat_map(watch, &Path.wildcard/1))
+      (vue_files ++
+         deps ++ declaring_files() ++ type_files() ++ Enum.flat_map(watch, &Path.wildcard/1))
       |> no_node_modules()
       |> Enum.uniq()
       |> Enum.sort()
@@ -139,7 +152,15 @@ defmodule Mix.Tasks.Compile.LiveVueContract do
     File.mkdir_p!(Mix.Project.manifest_path())
     deps_file = stamp_path() <> ".deps.json"
 
-    case System.cmd(node, [script, tsconfig, out, deps_file | roots], stderr_to_stdout: true) do
+    types =
+      case type_files() do
+        [] -> []
+        files -> ["--types-out=#{Types.path()}" | Enum.map(files, &"--type-file=#{&1}")]
+      end
+
+    args = [script, tsconfig, out, deps_file | roots] ++ types
+
+    case System.cmd(node, args, stderr_to_stdout: true) do
       {output, 0} ->
         Mix.shell().info(String.trim(output))
         deps = deps_file |> File.read!() |> JSON.decode!()

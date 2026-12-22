@@ -2,6 +2,8 @@
 // { "<component name>": <JSON-Schema subset> }.
 // Usage (cwd = host app root, needs node_modules/vue-component-meta and typescript):
 //   node gen.mjs tsconfig.json assets/vue/contract.json deps.json assets/vue [more roots...]
+//     [--types-out=assets/vue/contract.types.json --type-file=assets/lib/screens/teams.ts ...]
+// The second line writes the types that those .ts files export, for LiveVueContract.Types.
 //
 // vue-component-meta (Volar, the engine behind vue-tsc) lists each component's props and gives
 // their TypeScript types; the schema is built from those types here, with the TypeScript checker,
@@ -17,7 +19,10 @@ import { createRequire } from "module"
 import { existsSync, readdirSync, readFileSync, writeFileSync } from "fs"
 import path from "path"
 
-const [tsconfig, out, depsOut, ...roots] = process.argv.slice(2)
+const flag = name => process.argv.slice(2).filter(a => a.startsWith(`--${name}=`)).map(a => a.slice(name.length + 3))
+const [tsconfig, out, depsOut, ...roots] = process.argv.slice(2).filter(a => !a.startsWith("--"))
+const [typesOut] = flag("types-out")
+const typeFiles = flag("type-file")
 const require = createRequire(path.resolve("package.json"))
 const { createCheckerByJson } = require("vue-component-meta")
 const ts = require("typescript")
@@ -346,8 +351,56 @@ const sortKeys = o => Object.fromEntries(Object.keys(o).sort().map(k => [k, o[k]
 const sorted = sortKeys(contract)
 if (Object.keys(defs).length) sorted.$defs = sortKeys(defs)
 if (Object.keys(events).length) sorted.$events = sortKeys(events)
-const json = JSON.stringify(sorted, null, 2) + "\n"
-const same = existsSync(out) && readFileSync(out, "utf8") === json
-if (!same) writeFileSync(out, json)
+
+function writeIfChanged(file, content) {
+  const json = JSON.stringify(content, null, 2) + "\n"
+  const same = existsSync(file) && readFileSync(file, "utf8") === json
+  if (!same) writeFileSync(file, json)
+  return same
+}
+const same = writeIfChanged(out, sorted)
+
+// ---- Types: what the .ts files of `config :live_vue_contract, types: [...]` export ----
+//
+// A file of its own, not a part of the contract: every `~H` module lists the contract as an
+// external resource, and none of them reads these.
+function* refs(schema) {
+  if (Array.isArray(schema)) for (const s of schema) yield* refs(s)
+  else if (schema && typeof schema === "object") {
+    if (typeof schema.$ref === "string") yield schema.$ref
+    for (const s of Object.values(schema)) yield* refs(s)
+  }
+}
+
+if (typesOut) {
+  const types = {}
+  const from = new Map() // type name -> file
+  for (const file of typeFiles) {
+    track(path.resolve(file))
+    const sf = program.getSourceFile(path.resolve(file))
+    if (!sf) throw new Error(`live_vue_contract: ${file} is under types but not in the files of ${tsconfig} ("include")`)
+    const module = tc.getSymbolAtLocation(sf)
+    for (const sym of module ? tc.getExportsOfModule(module) : []) {
+      const decls = (sym.getDeclarations() ?? []).filter(d => ts.isTypeAliasDeclaration(d) || ts.isInterfaceDeclaration(d))
+      // a generic type has no shape of its own
+      if (!decls.length || decls.some(d => d.typeParameters?.length)) continue
+      const name = sym.getName()
+      if (from.has(name)) throw new Error(`live_vue_contract: ${from.get(name)} and ${file} both export the type "${name}": rename one`)
+      from.set(name, file)
+      types[name] = toSchema(tc.getDeclaredTypeOfSymbol(sym), tc, [])
+    }
+  }
+
+  const used = {}
+  const queue = [...refs(types)]
+  while (queue.length) {
+    const key = queue.pop()
+    if (key in used) continue
+    used[key] = defs[key]
+    queue.push(...refs(defs[key]))
+  }
+  writeIfChanged(typesOut, { types: sortKeys(types), $defs: sortKeys(used) })
+}
+
 writeFileSync(depsOut, JSON.stringify([...deps].sort()) + "\n")
 console.log(`live_vue_contract: ${Object.keys(contract).length} components, ${Object.keys(events).length} events -> ${out}${same ? " (unchanged)" : ""}`)

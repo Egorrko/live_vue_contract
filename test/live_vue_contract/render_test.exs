@@ -84,6 +84,20 @@ defmodule LiveVueContract.RenderTest do
              vue(%{title: "t", rows: [4], "v-diff": false}, %{rows: [%Row{id: 1}]})
   end
 
+  test "a LiveVue that remembers the props it sent has nothing to report" do
+    unless Code.ensure_loaded?(LiveVue.SentProps) do
+      Module.create(LiveVue.SentProps, nil, __ENV__)
+
+      on_exit(fn ->
+        :code.purge(LiveVue.SentProps)
+        :code.delete(LiveVue.SentProps)
+      end)
+    end
+
+    vue(%{title: "t", rows: [1]}, nil)
+    assert %Phoenix.LiveView.Rendered{} = vue(%{title: "t", rows: [1, 2]}, %{rows: %{page: 1}})
+  end
+
   test "a required prop gone on an update is reported" do
     assert_raise ArgumentError, ~r"/rows: missing required key", fn ->
       vue(%{title: "t"}, %{title: true})

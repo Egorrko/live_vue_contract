@@ -8,6 +8,9 @@
   writes the schemas of the types those `.ts` files export to `contract.types.json`, and
   `Types.check!/4` checks a value the way props are. The contract itself does not change, so no
   `~H` module is recompiled.
+- **No diff report with a LiveVue that remembers what it sent** (`LiveVue.SentProps`, the `next`
+  branch of `Egorrko/live_vue`). It no longer diffs against the old value of the assign, so
+  `items={visible(@items)}` is right there and the report of 0.5.5 would be false.
 
 ## 0.5.6 — 2026-12-18
 

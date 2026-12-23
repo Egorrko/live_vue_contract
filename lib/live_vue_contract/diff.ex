@@ -17,11 +17,18 @@ defmodule LiveVueContract.Diff do
   with the render-time validation regardless of that setting. It remembers, per component, the
   encoded props it saw on the last render (in the LiveView process) and compares each old value
   LiveVue will diff against with them.
+
+  A LiveVue that remembers the props it sent (`LiveVue.SentProps`) does not take the old value from
+  `__changed__` on trust, so with it there is nothing to check.
   """
 
   @doc "Problems `{:error, path, message}` for the props of this render; remembers them."
   @spec check(map(), map()) :: [{:error, String.t(), String.t()}]
-  def check(%{__changed__: changed} = assigns, props) when is_map(changed) do
+  def check(assigns, props) do
+    if Code.ensure_loaded?(LiveVue.SentProps), do: [], else: compare(assigns, props)
+  end
+
+  defp compare(%{__changed__: changed} = assigns, props) when is_map(changed) do
     key = {__MODULE__, Map.get(assigns, :id) || Map.get(assigns, :"v-component")}
     sent = Process.get(key, %{})
 
@@ -34,7 +41,7 @@ defmodule LiveVueContract.Diff do
     problems
   end
 
-  def check(assigns, props) do
+  defp compare(assigns, props) do
     key = {__MODULE__, Map.get(assigns, :id) || Map.get(assigns, :"v-component")}
     Process.put(key, encode(props))
     []
